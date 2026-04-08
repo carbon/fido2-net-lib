@@ -5,8 +5,8 @@
     Layout = "_Layout.cshtml";
 
     // Please know that this is not good for production:
-    var DemoStorage = MyController.DemoStorage;
-    var _mds = MyController._mds;
+    var DemoStorage = DemoController.DemoStorage;
+    var _mds = DemoController._mds;
 
     var username = Model.Username;
 
@@ -51,7 +51,7 @@
 
                     if (_mds != null)
                     {
-                        var entry = _mds.GetEntry(item.AaGuid);
+                        var entry = await _mds.GetEntryAsync(item.AaGuid);
                         desc = entry.MetadataStatement.Description.ToString();
                         icon = entry.MetadataStatement.Icon.ToString();
                     }
@@ -62,11 +62,11 @@
                 <tr>
                     <td>@item.RegDate</td>
                     <td><img src="@icon" /> @desc</td>
-                    <td>@item.SignatureCounter</td>
+                    <td>@item.SignCount</td>
                     <td>@item.AaGuid</td>
                     <td>@userHandle</td>
                     <td>@userId</td>
-                    <td>@item.CredType</td>
+                    <td>@item.AttestationFormat</td>
                     <td>
                         <details>
                             <summary>@publicKey.Substring(0, 10).Substring(0, 10)...</summary>

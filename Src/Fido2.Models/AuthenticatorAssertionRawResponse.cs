@@ -1,43 +1,63 @@
 ﻿#nullable disable
 
-using Newtonsoft.Json;
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
+
 using Fido2NetLib.Objects;
 
-namespace Fido2NetLib
+namespace Fido2NetLib;
+
+/// <summary>
+/// Transport class for AssertionResponse
+/// </summary>
+public class AuthenticatorAssertionRawResponse
 {
     /// <summary>
-    /// Transport class for AssertionResponse
+    /// A string containing the credential's identifier. Base64UrlEncoding of <seealso cref="RawId"/>.
     /// </summary>
-    public class AuthenticatorAssertionRawResponse
+    [JsonPropertyName("id"), Required]
+    public string Id { get; init; }
+
+    // might be wrong to base64url encode this...
+    [JsonConverter(typeof(Base64UrlConverter))]
+    [JsonPropertyName("rawId"), Required]
+    public byte[] RawId { get; init; }
+
+    [JsonPropertyName("response")]
+    public AssertionResponse Response { get; init; }
+
+    [JsonPropertyName("type"), Required]
+    public PublicKeyCredentialType Type { get; init; }
+
+    [JsonPropertyName("extensions")]
+    [Obsolete("Use ClientExtensionResults instead")]
+    public AuthenticationExtensionsClientOutputs Extensions
+    {
+        get => ClientExtensionResults;
+        set => ClientExtensionResults = value;
+    }
+
+    [JsonPropertyName("clientExtensionResults"), Required]
+    public AuthenticationExtensionsClientOutputs ClientExtensionResults { get; set; }
+
+#nullable enable
+
+    public sealed class AssertionResponse
     {
         [JsonConverter(typeof(Base64UrlConverter))]
-        public byte[] Id { get; set; }
+        [JsonPropertyName("authenticatorData")]
+        public required byte[] AuthenticatorData { get; init; }
 
-        // might be wrong to base64url encode this...
         [JsonConverter(typeof(Base64UrlConverter))]
-        public byte[] RawId { get; set; }
+        [JsonPropertyName("signature")]
+        public required byte[] Signature { get; init; }
 
-        public AssertionResponse Response { get; set; }
+        [JsonConverter(typeof(Base64UrlConverter))]
+        [JsonPropertyName("clientDataJSON")]
+        public required byte[] ClientDataJson { get; init; }
 
-        public PublicKeyCredentialType? Type { get; set; }
-
-        public AuthenticationExtensionsClientOutputs Extensions { get; set; }
-
-        public class AssertionResponse
-        {
-            [JsonConverter(typeof(Base64UrlConverter))]
-            public byte[] AuthenticatorData { get; set; }
-
-            [JsonConverter(typeof(Base64UrlConverter))]
-            public byte[] Signature { get; set; }
-
-            [JsonProperty("clientDataJson")]
-            [JsonConverter(typeof(Base64UrlConverter))]
-            public byte[] ClientDataJson { get; set; }
-
-            [JsonProperty("userHandle")]
-            [JsonConverter(typeof(Base64UrlConverter), Required.AllowNull)]
-            public byte[] UserHandle { get; set; }
-        }
+        [JsonPropertyName("userHandle")]
+        [JsonConverter(typeof(Base64UrlConverter))]
+        public byte[]? UserHandle { get; init; }
     }
 }

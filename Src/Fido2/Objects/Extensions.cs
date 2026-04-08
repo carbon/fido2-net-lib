@@ -1,29 +1,25 @@
-﻿using PeterO.Cbor;
+﻿using System;
 
-namespace Fido2NetLib.Objects
+namespace Fido2NetLib.Objects;
+
+/// <summary>
+/// <see href="https://www.w3.org/TR/webauthn/#extensions"/>
+/// </summary>
+public sealed class Extensions
 {
-    /// <summary>
-    /// <see cref="https://www.w3.org/TR/webauthn/#extensions"/>
-    /// </summary>
-    public class Extensions
+    private readonly byte[] _extensionBytes;
+
+    public Extensions(byte[] extensions)
     {
-        private readonly byte[] _extensionBytes;
-        public Extensions(byte[] extensions)
-        {
-            _extensionBytes = extensions;
-        }
+        ArgumentNullException.ThrowIfNull(extensions);
 
-        public int Length => _extensionBytes.Length;
+        _extensionBytes = extensions;
+    }
 
-        public override string ToString()
-        {
-            return $"Extensions: {CBORObject.DecodeFromBytes(_extensionBytes)}";
-        }
+    public int Length => _extensionBytes.Length;
 
-        public byte[] GetBytes()
-        {
-            return _extensionBytes;
-        }
+    public byte[] GetBytes()
+    {
+        return _extensionBytes;
     }
 }
-

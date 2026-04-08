@@ -1,11 +1,11 @@
-﻿using System.Threading.Tasks;
+﻿using System.Threading;
+using System.Threading.Tasks;
 
-namespace Fido2NetLib
+namespace Fido2NetLib;
+
+public interface IMetadataRepository
 {
-    public interface IMetadataRepository
-    {
-        Task<MetadataBLOBPayload> GetBLOB();
+    Task<MetadataBLOBPayload> GetBLOBAsync(CancellationToken cancellationToken = default);
 
-        Task<MetadataStatement?> GetMetadataStatement(MetadataBLOBPayload blob, MetadataBLOBPayloadEntry entry);
-    }
+    Task<MetadataStatement?> GetMetadataStatementAsync(MetadataBLOBPayload blob, MetadataBLOBPayloadEntry entry, CancellationToken cancellationToken = default);
 }

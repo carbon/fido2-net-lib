@@ -28,21 +28,16 @@ async function handleSignInSubmit(event) {
     console.log("Assertion Options Object", makeAssertionOptions);
 
     // show options error to user
-    if (makeAssertionOptions.status !== "ok") {
+    if (makeAssertionOptions.status === "error") {
         console.log("Error creating assertion options");
         console.log(makeAssertionOptions.errorMessage);
         showErrorAlert(makeAssertionOptions.errorMessage);
         return;
     }
 
-    // todo: switch this to coercebase64
-    const challenge = makeAssertionOptions.challenge.replace(/-/g, "+").replace(/_/g, "/");
-    makeAssertionOptions.challenge = Uint8Array.from(atob(challenge), c => c.charCodeAt(0));
-
-    // fix escaping. Change this to coerce
+    makeAssertionOptions.challenge = coerceToArrayBuffer(makeAssertionOptions.challenge);
     makeAssertionOptions.allowCredentials.forEach(function (listItem) {
-        var fixedId = listItem.id.replace(/\_/g, "/").replace(/\-/g, "+");
-        listItem.id = Uint8Array.from(atob(fixedId), c => c.charCodeAt(0));
+        listItem.id = coerceToArrayBuffer(listItem.id);
     });
 
     console.log("Assertion options", makeAssertionOptions);
@@ -90,7 +85,7 @@ async function verifyAssertionWithServer(assertedCredential) {
         extensions: assertedCredential.getClientExtensionResults(),
         response: {
             authenticatorData: coerceToBase64Url(authData),
-            clientDataJson: coerceToBase64Url(clientDataJSON),
+            clientDataJSON: coerceToBase64Url(clientDataJSON),
             signature: coerceToBase64Url(sig)
         }
     };
@@ -115,7 +110,7 @@ async function verifyAssertionWithServer(assertedCredential) {
     console.log("Assertion Object", response);
 
     // show error
-    if (response.status !== "ok") {
+    if (response.status === "error") {
         console.log("Error doing assertion");
         console.log(response.errorMessage);
         showErrorAlert(response.errorMessage);

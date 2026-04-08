@@ -2,71 +2,72 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
-using Newtonsoft.Json;
 
-namespace Fido2NetLib
+using Fido2NetLib.Serialization;
+
+namespace Fido2NetLib;
+
+public sealed class FileSystemMetadataRepository : IMetadataRepository
 {
-    public class FileSystemMetadataRepository : IMetadataRepository
+    private readonly string _directoryPath;
+    private readonly Dictionary<Guid, MetadataBLOBPayloadEntry> _entries;
+    private MetadataBLOBPayload? _blob;
+
+    public FileSystemMetadataRepository(string directoryPath)
     {
-        protected readonly string _path;
+        _directoryPath = directoryPath;
+        _entries = new Dictionary<Guid, MetadataBLOBPayloadEntry>();
+    }
 
-        protected readonly IDictionary<Guid, MetadataBLOBPayloadEntry> _entries;
-        protected MetadataBLOBPayload? _blob;
+    public async Task<MetadataStatement?> GetMetadataStatementAsync(MetadataBLOBPayload blob, MetadataBLOBPayloadEntry entry, CancellationToken cancellationToken = default)
+    {
+        if (_blob is null)
+            await GetBLOBAsync(cancellationToken);
 
-        public FileSystemMetadataRepository(string path)
+        if (entry.AaGuid is Guid aaGuid && _entries.TryGetValue(aaGuid, out var found))
         {
-            _path = path;
-            _entries = new Dictionary<Guid, MetadataBLOBPayloadEntry>();
+            return found.MetadataStatement;
         }
 
-        public async Task<MetadataStatement?> GetMetadataStatement(MetadataBLOBPayload blob, MetadataBLOBPayloadEntry entry)
+        return null;
+    }
+
+    public async Task<MetadataBLOBPayload> GetBLOBAsync(CancellationToken cancellationToken = default)
+    {
+        if (Directory.Exists(_directoryPath))
         {
-            if (_blob is null)
-                await GetBLOB();
-
-            if (!string.IsNullOrEmpty(entry.AaGuid) && Guid.TryParse(entry.AaGuid, out Guid parsedAaGuid))
+            foreach (var filename in Directory.GetFiles(_directoryPath))
             {
-                if (_entries.ContainsKey(parsedAaGuid))
-                    return _entries[parsedAaGuid].MetadataStatement;
-            }
-
-            return null;
-        }
-
-        public Task<MetadataBLOBPayload> GetBLOB()
-        {
-            if (Directory.Exists(_path))
-            {
-                foreach (var filename in Directory.GetFiles(_path))
+                await using var fileStream = new FileStream(filename, FileMode.Open, FileAccess.Read);
+                MetadataStatement statement = await JsonSerializer.DeserializeAsync(fileStream, FidoModelSerializerContext.Default.MetadataStatement, cancellationToken: cancellationToken) ?? throw new NullReferenceException(nameof(statement));
+                var conformanceEntry = new MetadataBLOBPayloadEntry
                 {
-                    var rawStatement = File.ReadAllText(filename);
-                    var statement = JsonConvert.DeserializeObject<MetadataStatement>(rawStatement);
-                    var conformanceEntry = new MetadataBLOBPayloadEntry
-                    {
-                        AaGuid = statement.AaGuid,
-                        MetadataStatement = statement,
-                        StatusReports = new StatusReport[] 
-                        { 
-                            new StatusReport 
-                            { 
-                                Status = AuthenticatorStatus.NOT_FIDO_CERTIFIED 
-                            } 
+                    AaGuid = statement.AaGuid,
+                    MetadataStatement = statement,
+                    StatusReports =
+                    [
+                        new StatusReport
+                        {
+                            Status = AuthenticatorStatus.NOT_FIDO_CERTIFIED
                         }
-                    };
-                    if (null != conformanceEntry.AaGuid) _entries.Add(new Guid(conformanceEntry.AaGuid), conformanceEntry);
-                }
+                    ]
+                };
+                if (null != conformanceEntry.AaGuid)
+                    _entries.Add(conformanceEntry.AaGuid.Value, conformanceEntry);
             }
-
-            _blob = new MetadataBLOBPayload()
-            {
-                Entries = _entries.Select(o => o.Value).ToArray(),
-                NextUpdate = "", //Empty means it won't get cached
-                LegalHeader = "Local FAKE",
-                Number = 1
-            };
-
-            return Task.FromResult(_blob);
         }
+
+        _blob = new MetadataBLOBPayload()
+        {
+            Entries = _entries.Select(static o => o.Value).ToArray(),
+            NextUpdate = "", //Empty means it won't get cached
+            LegalHeader = "Local FAKE",
+            Number = 1
+        };
+
+        return _blob;
     }
 }

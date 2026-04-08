@@ -1,28 +1,14 @@
-﻿using System;
-using System.Threading.Tasks;
+﻿namespace Fido2NetLib;
 
-namespace Fido2NetLib
+internal sealed class NullMetadataService : IMetadataService
 {
-    internal class NullMetadataService : IMetadataService
+    public Task<MetadataBLOBPayloadEntry> GetEntryAsync(Guid aaguid, CancellationToken cancellationToken = default)
     {
-        bool IMetadataService.ConformanceTesting()
-        {
-            return false;
-        }
+        return Task.FromResult((MetadataBLOBPayloadEntry)null);
+    }
 
-        MetadataBLOBPayloadEntry IMetadataService.GetEntry(Guid aaguid)
-        {
-            return null;
-        }
-
-        Task IMetadataService.Initialize()
-        {
-            return Task.CompletedTask;
-        }
-
-        bool IMetadataService.IsInitialized()
-        {
-            return true;
-        }
+    public bool ConformanceTesting()
+    {
+        return false;
     }
 }

@@ -14,9 +14,9 @@ async function handleRegisterSubmit(event) {
     // possible values: preferred, required, discouraged
     let user_verification = "preferred";
 
-    // possible values: true,false
+    // possible values: discouraged, preferred, required
     // NOTE: For usernameless scenarios, resident key must be set to true.
-    let require_resident_key = "true";
+    let residentKey = "required";
 
 
 
@@ -27,7 +27,7 @@ async function handleRegisterSubmit(event) {
     data.append('attType', attestation_type);
     data.append('authType', authenticator_attachment);
     data.append('userVerification', user_verification);
-    data.append('requireResidentKey', require_resident_key);
+    data.append('residentKey', residentKey);
 
     // send to server for registering
     let makeCredentialOptions;
@@ -43,7 +43,7 @@ async function handleRegisterSubmit(event) {
 
     console.log("Credential Options Object", makeCredentialOptions);
 
-    if (makeCredentialOptions.status !== "ok") {
+    if (makeCredentialOptions.status === "error") {
         console.log("Error creating credential options");
         console.log(makeCredentialOptions.errorMessage);
         showErrorAlert(makeCredentialOptions.errorMessage);
@@ -128,7 +128,8 @@ async function registerNewCredential(newCredential) {
         extensions: newCredential.getClientExtensionResults(),
         response: {
             attestationObject: coerceToBase64Url(attestationObject),
-            clientDataJSON: coerceToBase64Url(clientDataJSON)
+            clientDataJSON: coerceToBase64Url(clientDataJSON),
+            transports: newCredential.response.getTransports()
         }
     };
 
@@ -142,7 +143,7 @@ async function registerNewCredential(newCredential) {
     console.log("Credential Object", response);
 
     // show error
-    if (response.status !== "ok") {
+    if (response.status === "error") {
         console.log("Error creating credential");
         console.log(response.errorMessage);
         showErrorAlert(response.errorMessage);

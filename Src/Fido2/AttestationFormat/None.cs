@@ -1,16 +1,17 @@
-﻿using System.Security.Cryptography.X509Certificates;
+﻿using System.Threading.Tasks;
+
+using Fido2NetLib.Exceptions;
 using Fido2NetLib.Objects;
 
-namespace Fido2NetLib
-{
-    public sealed class None : AttestationVerifier
-    {
-        public override (AttestationType, X509Certificate2[]?) Verify()
-        {
-            if (0 != attStmt.Keys.Count && 0 != attStmt.Values.Count)
-                throw new Fido2VerificationException("Attestation format none should have no attestation statement");
+namespace Fido2NetLib;
 
-            return (AttestationType.None, null);
-        }
+public sealed class None : AttestationVerifier
+{
+    public override ValueTask<VerifyAttestationResult> VerifyAsync(VerifyAttestationRequest request)
+    {
+        if (request.AttStmt.Count != 0)
+            throw new Fido2VerificationException(Fido2ErrorCode.InvalidAttestation, "Attestation format none should have no attestation statement");
+
+        return new(new VerifyAttestationResult(AttestationType.None, null!));
     }
 }

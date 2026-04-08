@@ -1,254 +1,194 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.IdentityModel.Tokens.Jwt;
+using System.Buffers.Text;
 using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+
+using Fido2NetLib.Serialization;
+
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using Newtonsoft.Json.Linq;
 
-namespace Fido2NetLib
+namespace Fido2NetLib;
+
+public sealed class Fido2MetadataServiceRepository(IHttpClientFactory httpClientFactory) : IMetadataRepository
 {
-    public class Fido2MetadataServiceRepository : IMetadataRepository
+    private static ReadOnlySpan<byte> ROOT_CERT =>
+        "MIIDXzCCAkegAwIBAgILBAAAAAABIVhTCKIwDQYJKoZIhvcNAQELBQAwTDEgMB4G"u8 +
+        "A1UECxMXR2xvYmFsU2lnbiBSb290IENBIC0gUjMxEzARBgNVBAoTCkdsb2JhbFNp"u8 +
+        "Z24xEzARBgNVBAMTCkdsb2JhbFNpZ24wHhcNMDkwMzE4MTAwMDAwWhcNMjkwMzE4"u8 +
+        "MTAwMDAwWjBMMSAwHgYDVQQLExdHbG9iYWxTaWduIFJvb3QgQ0EgLSBSMzETMBEG"u8 +
+        "A1UEChMKR2xvYmFsU2lnbjETMBEGA1UEAxMKR2xvYmFsU2lnbjCCASIwDQYJKoZI"u8 +
+        "hvcNAQEBBQADggEPADCCAQoCggEBAMwldpB5BngiFvXAg7aEyiie/QV2EcWtiHL8"u8 +
+        "RgJDx7KKnQRfJMsuS+FggkbhUqsMgUdwbN1k0ev1LKMPgj0MK66X17YUhhB5uzsT"u8 +
+        "gHeMCOFJ0mpiLx9e+pZo34knlTifBtc+ycsmWQ1z3rDI6SYOgxXG71uL0gRgykmm"u8 +
+        "KPZpO/bLyCiR5Z2KYVc3rHQU3HTgOu5yLy6c+9C7v/U9AOEGM+iCK65TpjoWc4zd"u8 +
+        "QQ4gOsC0p6Hpsk+QLjJg6VfLuQSSaGjlOCZgdbKfd/+RFO+uIEn8rUAVSNECMWEZ"u8 +
+        "XriX7613t2Saer9fwRPvm2L7DWzgVGkWqQPabumDk3F2xmmFghcCAwEAAaNCMEAw"u8 +
+        "DgYDVR0PAQH/BAQDAgEGMA8GA1UdEwEB/wQFMAMBAf8wHQYDVR0OBBYEFI/wS3+o"u8 +
+        "LkUkrk1Q+mOai97i3Ru8MA0GCSqGSIb3DQEBCwUAA4IBAQBLQNvAUKr+yAzv95ZU"u8 +
+        "RUm7lgAJQayzE4aGKAczymvmdLm6AC2upArT9fHxD4q/c2dKg8dEe3jgr25sbwMp"u8 +
+        "jjM5RcOO5LlXbKr8EpbsU8Yt5CRsuZRj+9xTaGdWPoO4zzUhw8lo/s7awlOqzJCK"u8 +
+        "6fBdRoyV3XpYKBovHd7NADdBj+1EbddTKJd+82cEHhXXipa0095MJ6RMG3NzdvQX"u8 +
+        "mcIfeg7jLQitChws/zyrVQ4PkX4268NXSb7hLi18YIvDQVETI53O9zJrlAGomecs"u8 +
+        "Mx86OyXShkDOOyyGeMlhLxS67ttVb9+E7gUJTb0o2HLO02JQZR7rkpeDMdmztcpH"u8 +
+        "WD9f"u8;
+
+    private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
+
+    public Task<MetadataStatement?> GetMetadataStatementAsync(MetadataBLOBPayload blob, MetadataBLOBPayloadEntry entry, CancellationToken cancellationToken = default)
     {
-        protected const string ROOT_CERT =
-        "MIIDXzCCAkegAwIBAgILBAAAAAABIVhTCKIwDQYJKoZIhvcNAQELBQAwTDEgMB4G" +
-        "A1UECxMXR2xvYmFsU2lnbiBSb290IENBIC0gUjMxEzARBgNVBAoTCkdsb2JhbFNp" +
-        "Z24xEzARBgNVBAMTCkdsb2JhbFNpZ24wHhcNMDkwMzE4MTAwMDAwWhcNMjkwMzE4" +
-        "MTAwMDAwWjBMMSAwHgYDVQQLExdHbG9iYWxTaWduIFJvb3QgQ0EgLSBSMzETMBEG" +
-        "A1UEChMKR2xvYmFsU2lnbjETMBEGA1UEAxMKR2xvYmFsU2lnbjCCASIwDQYJKoZI" +
-        "hvcNAQEBBQADggEPADCCAQoCggEBAMwldpB5BngiFvXAg7aEyiie/QV2EcWtiHL8" +
-        "RgJDx7KKnQRfJMsuS+FggkbhUqsMgUdwbN1k0ev1LKMPgj0MK66X17YUhhB5uzsT" +
-        "gHeMCOFJ0mpiLx9e+pZo34knlTifBtc+ycsmWQ1z3rDI6SYOgxXG71uL0gRgykmm" +
-        "KPZpO/bLyCiR5Z2KYVc3rHQU3HTgOu5yLy6c+9C7v/U9AOEGM+iCK65TpjoWc4zd" +
-        "QQ4gOsC0p6Hpsk+QLjJg6VfLuQSSaGjlOCZgdbKfd/+RFO+uIEn8rUAVSNECMWEZ" +
-        "XriX7613t2Saer9fwRPvm2L7DWzgVGkWqQPabumDk3F2xmmFghcCAwEAAaNCMEAw" +
-        "DgYDVR0PAQH/BAQDAgEGMA8GA1UdEwEB/wQFMAMBAf8wHQYDVR0OBBYEFI/wS3+o" +
-        "LkUkrk1Q+mOai97i3Ru8MA0GCSqGSIb3DQEBCwUAA4IBAQBLQNvAUKr+yAzv95ZU" +
-        "RUm7lgAJQayzE4aGKAczymvmdLm6AC2upArT9fHxD4q/c2dKg8dEe3jgr25sbwMp" +
-        "jjM5RcOO5LlXbKr8EpbsU8Yt5CRsuZRj+9xTaGdWPoO4zzUhw8lo/s7awlOqzJCK" +
-        "6fBdRoyV3XpYKBovHd7NADdBj+1EbddTKJd+82cEHhXXipa0095MJ6RMG3NzdvQX" +
-        "mcIfeg7jLQitChws/zyrVQ4PkX4268NXSb7hLi18YIvDQVETI53O9zJrlAGomecs" +
-        "Mx86OyXShkDOOyyGeMlhLxS67ttVb9+E7gUJTb0o2HLO02JQZR7rkpeDMdmztcpH" +
-        "WD9f";
+        return Task.FromResult<MetadataStatement?>(entry.MetadataStatement);
+    }
 
-        protected readonly string _blobUrl;
-        protected readonly HttpClient _httpClient;
+    public async Task<MetadataBLOBPayload> GetBLOBAsync(CancellationToken cancellationToken = default)
+    {
+        var rawBLOB = await GetRawBlobAsync(cancellationToken);
+        return await DeserializeAndValidateBlobAsync(rawBLOB, cancellationToken);
+    }
 
-        public Fido2MetadataServiceRepository(HttpClient httpClient)
+    private async Task<string> GetRawBlobAsync(CancellationToken cancellationToken)
+    {
+        return await _httpClientFactory
+            .CreateClient(nameof(Fido2MetadataServiceRepository))
+            .GetStringAsync("/", cancellationToken);
+    }
+
+    private async Task<MetadataBLOBPayload> DeserializeAndValidateBlobAsync(string rawBLOBJwt, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(rawBLOBJwt);
+
+        var jwtParts = rawBLOBJwt.Split('.');
+
+        if (jwtParts.Length != 3)
+            throw new ArgumentException("The JWT does not have the 3 expected components");
+
+        var blobHeaderString = jwtParts[0];
+        using var blobHeaderDoc = JsonDocument.Parse(Base64Url.DecodeFromChars(blobHeaderString));
+        var blobHeader = blobHeaderDoc.RootElement;
+
+        string blobAlg = blobHeader.TryGetProperty("alg", out var algEl)
+            ? algEl.GetString()!
+            : throw new Fido2MetadataException("No alg value was present in the BLOB header");
+
+
+        if (!blobHeader.TryGetProperty("x5c", out var x5cEl))
         {
-            _blobUrl = "https://mds.fidoalliance.org/";
-            _httpClient = httpClient ?? new HttpClient();
+            throw new Fido2MetadataException("No x5c value was present in the BLOB header");
         }
 
-        public async Task<MetadataStatement?> GetMetadataStatement(MetadataBLOBPayload blob, MetadataBLOBPayloadEntry entry)
+        if (!x5cEl.TryDecodeArrayOfBase64EncodedBytes(out var x5cRawKeys))
         {
-            var statementBase64Url = await DownloadStringAsync(entry.Url);
-            
-            var statementBytes = Base64Url.Decode(statementBase64Url);
-            var statementString = Encoding.UTF8.GetString(statementBytes, 0, statementBytes.Length);
-            var statement = Newtonsoft.Json.JsonConvert.DeserializeObject<MetadataStatement>(statementString);
+            throw new Fido2MetadataException("The x5c value in the BLOB header is malformed");
+        }
 
-            using (HashAlgorithm hasher = CryptoUtils.GetHasher(new HashAlgorithmName(blob.JwtAlg)))
+        if (x5cRawKeys.Length is 0)
+        {
+            throw new Fido2MetadataException("No x5c keys were present in the BLOB header");
+        }
+
+        var rootCert = X509CertificateHelper.CreateFromBase64String(ROOT_CERT);
+        var blobCerts = new X509Certificate2[x5cRawKeys.Length];
+        var keys = new SecurityKey[x5cRawKeys.Length];
+
+        for (int i = 0; i < blobCerts.Length; i++)
+        {
+            var cert = X509CertificateHelper.CreateFromRawData(x5cRawKeys[i]);
+
+            blobCerts[i] = cert;
+
+            if (cert.GetECDsaPublicKey() is ECDsa ecdsaPublicKey)
             {
-                statement.Hash = Base64Url.Encode(hasher.ComputeHash(Encoding.UTF8.GetBytes(statementBase64Url)));
+                keys[i] = new ECDsaSecurityKey(ecdsaPublicKey);
             }
-
-            if (!HashesAreEqual(entry.Hash, statement.Hash))
-                throw new Fido2VerificationException("BLOB entry and statement hashes do not match");
-
-            return statement;
-        }
-
-        private bool HashesAreEqual(string a, string b)
-        {
-            var hashA = Base64Url.Decode(a);
-            var hashB = Base64Url.Decode(b);
-
-            return hashA.SequenceEqual(hashB);
-        }
-
-        public async Task<MetadataBLOBPayload> GetBLOB()
-        {
-            var rawBLOB = await GetRawBlobAsync();
-            return await DeserializeAndValidateBlobAsync(rawBLOB);
-        }
-
-        protected async Task<string> GetRawBlobAsync()
-        {
-            var url = _blobUrl;
-            return await DownloadStringAsync(url);
-        }
-
-        protected async Task<string> DownloadStringAsync(string url)
-        {
-            return await _httpClient.GetStringAsync(url);
-        }
-
-        protected async Task<byte[]> DownloadDataAsync(string url)
-        {
-            return await _httpClient.GetByteArrayAsync(url);
-        }
-
-        private ECDsaSecurityKey GetECDsaPublicKey(string certString)
-        {
-            try
+            else if (cert.GetRSAPublicKey() is RSA rsaPublicKey)
             {
-                var certBytes = Convert.FromBase64String(certString);
-                var cert = new X509Certificate2(certBytes);
-                var publicKey = cert.GetECDsaPublicKey();
-                return new ECDsaSecurityKey(publicKey);
+                keys[i] = new RsaSecurityKey(rsaPublicKey);
             }
-            catch(Exception ex)
+            else
             {
-                throw new ArgumentException("Could not parse X509 certificate.", ex);
-            }  
-        }
-
-        private X509Certificate2 GetX509Certificate(string certString)
-        {
-            try
-            {
-                var certBytes = Convert.FromBase64String(certString);
-                return new X509Certificate2(certBytes);
-            }
-            catch (Exception ex)
-            {
-                throw new ArgumentException("Could not parse X509 certificate.", ex);
-            }
-        }
-
-        protected async Task<MetadataBLOBPayload> DeserializeAndValidateBlobAsync(string rawBLOBJwt)
-        {
-           
-            if (string.IsNullOrWhiteSpace(rawBLOBJwt))
-                throw new ArgumentNullException(nameof(rawBLOBJwt));
-
-            var jwtParts = rawBLOBJwt.Split('.');
-
-            if (jwtParts.Length != 3)
-                throw new ArgumentException("The JWT does not have the 3 expected components");
-
-            var blobHeaderString = jwtParts.First();
-            var blobHeader = JObject.Parse(Encoding.UTF8.GetString(Base64Url.Decode(blobHeaderString)));
-
-            var blobAlg = blobHeader["alg"]?.Value<string>();
-
-            if (blobAlg is null)
-                throw new ArgumentNullException("No alg value was present in the BLOB header.");
-
-            var x5cArray = blobHeader["x5c"] as JArray;
-
-            if (x5cArray is null)
-                throw new Exception("No x5c array was present in the BLOB header.");
-
-            var keyStrings = x5cArray.Values<string>().ToList();
-
-            if (keyStrings.Count == 0)
-                throw new ArgumentException("No keys were present in the BLOB header.");
-
-            var rootCert = GetX509Certificate(ROOT_CERT);
-            var blobCerts = keyStrings.Select(o => GetX509Certificate(o)).ToArray();
-
-            var keys = new List<SecurityKey>();
-
-            foreach (var certString in keyStrings)
-            {
-                var cert = GetX509Certificate(certString);
-
-                var ecdsaPublicKey = cert.GetECDsaPublicKey();
-                if (ecdsaPublicKey != null)
-                {
-                    keys.Add(new ECDsaSecurityKey(ecdsaPublicKey));
-                    continue;
-                }
-
-                var rsaPublicKey = cert.GetRSAPublicKey();
-                if (rsaPublicKey != null)
-                {
-                    keys.Add(new RsaSecurityKey(rsaPublicKey));
-                    continue;
-                }
                 throw new Fido2MetadataException("Unknown certificate algorithm");
             }
-            var blobPublicKeys = keys.ToArray();
-
-            var certChain = new X509Chain();
-            certChain.ChainPolicy.ExtraStore.Add(rootCert);
-            certChain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-
-            var validationParameters = new TokenValidationParameters
-            {
-                ValidateIssuer = false,
-                ValidateAudience = false,
-                ValidateLifetime = false,
-                ValidateIssuerSigningKey = true,
-                IssuerSigningKeys = blobPublicKeys,
-            };
-
-            var tokenHandler = new JwtSecurityTokenHandler()
-            {
-                // 250k isn't enough bytes for conformance test tool
-                // https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/issues/1097
-                MaximumTokenSizeInBytes = rawBLOBJwt.Length
-            };
-
-            tokenHandler.ValidateToken(
-                rawBLOBJwt,
-                validationParameters,
-                out var validatedToken);
-
-            if(blobCerts.Length > 1)
-            {
-                certChain.ChainPolicy.ExtraStore.AddRange(blobCerts.Skip(1).ToArray());
-            }
-            
-            var certChainIsValid = certChain.Build(blobCerts.First());
-            // if the root is trusted in the context we are running in, valid should be true here
-            if (!certChainIsValid)
-            {
-                foreach (var element in certChain.ChainElements)
-                {
-                    if (element.Certificate.Issuer != element.Certificate.Subject)
-                    {
-                        var cdp = CryptoUtils.CDPFromCertificateExts(element.Certificate.Extensions);
-                        var crlFile = await DownloadDataAsync(cdp);
-                        if (true == CryptoUtils.IsCertInCRL(crlFile, element.Certificate))
-                            throw new Fido2VerificationException(string.Format("Cert {0} found in CRL {1}", element.Certificate.Subject, cdp));
-                    }
-                }
-
-                // otherwise we have to manually validate that the root in the chain we are testing is the root we downloaded
-                if (rootCert.Thumbprint == certChain.ChainElements[certChain.ChainElements.Count - 1].Certificate.Thumbprint &&
-                    // and that the number of elements in the chain accounts for what was in x5c plus the root we added
-                    certChain.ChainElements.Count == (keyStrings.Count + 1) &&
-                    // and that the root cert has exactly one status listed against it
-                    certChain.ChainElements[certChain.ChainElements.Count - 1].ChainElementStatus.Length == 1 &&
-                    // and that that status is a status of exactly UntrustedRoot
-                    certChain.ChainElements[certChain.ChainElements.Count - 1].ChainElementStatus[0].Status == X509ChainStatusFlags.UntrustedRoot)
-                {
-                    // if we are good so far, that is a good sign
-                    certChainIsValid = true;
-                    for (var i = 0; i < certChain.ChainElements.Count - 1; i++)
-                    {
-                        // check each non-root cert to verify zero status listed against it, otherwise, invalidate chain
-                        if (0 != certChain.ChainElements[i].ChainElementStatus.Length)
-                            certChainIsValid = false;
-                    }
-                }
-            }
-
-            if (!certChainIsValid)
-                throw new Fido2VerificationException("Failed to validate cert chain while parsing BLOB");
-
-            var blobPayload = ((JwtSecurityToken)validatedToken).Payload.SerializeToJson();
-
-            var blob =  Newtonsoft.Json.JsonConvert.DeserializeObject<MetadataBLOBPayload>(blobPayload);
-            blob.JwtAlg = blobAlg;
-            return blob;
         }
+        var blobPublicKeys = keys.ToArray(); // defensive copy
+
+        var certChain = new X509Chain();
+        certChain.ChainPolicy.ExtraStore.Add(rootCert);
+        certChain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+
+        var tokenHandler = new JsonWebTokenHandler
+        {
+            // 250k isn't enough bytes for conformance test tool
+            // https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet/issues/1097
+            MaximumTokenSizeInBytes = rawBLOBJwt.Length
+        };
+
+        var validateTokenResult = await tokenHandler.ValidateTokenAsync(rawBLOBJwt, new TokenValidationParameters
+        {
+            ValidateIssuer = false,
+            ValidateAudience = false,
+            ValidateLifetime = false,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKeys = blobPublicKeys
+        }).ConfigureAwait(false);
+
+        if (!validateTokenResult.IsValid)
+        {
+            throw new Fido2VerificationException("rawBLOBJwt is not valid");
+        }
+
+        if (blobCerts.Length > 1)
+        {
+            certChain.ChainPolicy.ExtraStore.AddRange(blobCerts.Skip(1).ToArray());
+        }
+
+        var certChainIsValid = certChain.Build(blobCerts[0]);
+        // if the root is trusted in the context we are running in, valid should be true here
+        if (!certChainIsValid)
+        {
+            foreach (var element in certChain.ChainElements)
+            {
+                if (element.Certificate.Issuer != element.Certificate.Subject)
+                {
+                    var cdp = CryptoUtils.CDPFromCertificateExts(element.Certificate.Extensions);
+                    using var client = _httpClientFactory.CreateClient();
+                    var crlFile = await client.GetByteArrayAsync(cdp, cancellationToken);
+                    if (CryptoUtils.IsCertInCRL(crlFile, element.Certificate))
+                        throw new Fido2VerificationException($"Cert {element.Certificate.Subject} found in CRL {cdp}");
+                }
+            }
+
+            #pragma warning disable format
+            // otherwise we have to manually validate that the root in the chain we are testing is the root we downloaded
+            if (rootCert.Thumbprint == certChain.ChainElements[^1].Certificate.Thumbprint &&
+                // and that the number of elements in the chain accounts for what was in x5c plus the root we added
+                certChain.ChainElements.Count == (x5cRawKeys.Length + 1) &&
+                // and that the root cert has exactly one status with the value of UntrustedRoot
+                certChain.ChainElements[^1].ChainElementStatus is [{ Status: X509ChainStatusFlags.UntrustedRoot }])
+            {
+                // if we are good so far, that is a good sign
+                certChainIsValid = true;
+                for (int i = 0; i < certChain.ChainElements.Count - 1; i++)
+                {
+                    // check each non-root cert to verify zero status listed against it, otherwise, invalidate chain
+                    if (certChain.ChainElements[i].ChainElementStatus.Length != 0)
+                        certChainIsValid = false;
+                }
+            }
+            #pragma warning restore format
+        }
+
+        if (!certChainIsValid)
+            throw new Fido2VerificationException("Failed to validate cert chain while parsing BLOB");
+
+        var blobPayload = ((JsonWebToken)validateTokenResult.SecurityToken).EncodedPayload;
+
+        MetadataBLOBPayload blob = JsonSerializer.Deserialize(Base64Url.DecodeFromChars(blobPayload), FidoModelSerializerContext.Default.MetadataBLOBPayload)!;
+        blob.JwtAlg = blobAlg;
+        return blob;
     }
 }

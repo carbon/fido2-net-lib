@@ -15,7 +15,7 @@ async function handleRegisterSubmit(event) {
     let user_verification = value("#option-userverification");
 
     // possible values: true,false
-    let require_resident_key = value("#option-residentkey");
+    let residentKey = value("#option-residentkey");
 
 
     // prepare form post data
@@ -25,7 +25,7 @@ async function handleRegisterSubmit(event) {
     data.append('attType', attestation_type);
     data.append('authType', authenticator_attachment);
     data.append('userVerification', user_verification);
-    data.append('requireResidentKey', require_resident_key);
+    data.append('residentKey', residentKey);
 
     // send to server for registering
     let makeCredentialOptions;
@@ -41,7 +41,7 @@ async function handleRegisterSubmit(event) {
 
     console.log("Credential Options Object", makeCredentialOptions);
 
-    if (makeCredentialOptions.status !== "ok") {
+    if (makeCredentialOptions.status === "error") {
         console.log("Error creating credential options");
         console.log(makeCredentialOptions.errorMessage);
         showErrorAlert(makeCredentialOptions.errorMessage);
@@ -124,9 +124,10 @@ async function registerNewCredential(newCredential) {
         type: newCredential.type,
         extensions: newCredential.getClientExtensionResults(),
         response: {
-            AttestationObject: coerceToBase64Url(attestationObject),
-            clientDataJson: coerceToBase64Url(clientDataJSON)
-        }
+            attestationObject: coerceToBase64Url(attestationObject),
+            clientDataJSON: coerceToBase64Url(clientDataJSON),
+            transports: newCredential.response.getTransports()
+        },
     };
 
     let response;
@@ -139,7 +140,7 @@ async function registerNewCredential(newCredential) {
     console.log("Credential Object", response);
 
     // show error
-    if (response.status !== "ok") {
+    if (response.status === "error") {
         console.log("Error creating credential");
         console.log(response.errorMessage);
         showErrorAlert(response.errorMessage);

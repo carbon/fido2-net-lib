@@ -1,15 +1,13 @@
-﻿#nullable disable
+﻿using System.Text.Json.Serialization;
 
-using Newtonsoft.Json;
+namespace Fido2NetLib;
 
-namespace Fido2NetLib
+[method: JsonConstructor]
+public sealed class MDSGetEndpointResponse(string status, string[] result)
 {
-    internal sealed class MDSGetEndpointResponse
-    {
-        [JsonProperty("status", Required = Required.Always)]
-        public string Status { get; set; }
+    [JsonPropertyName("status")]
+    public string Status { get; } = status;
 
-        [JsonProperty("result", Required = Required.Always)]
-        public string[] Result { get; set; }
-    }
+    [JsonPropertyName("result")]
+    public string[] Result { get; } = result;
 }
